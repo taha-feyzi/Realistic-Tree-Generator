@@ -1,0 +1,291 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace RealisticTreeGenerator
+{
+    /// <summary>
+    /// Procedurally grows a realistic tree mesh from a seed and a parameter set.
+    ///
+    /// The branching model is a Weber-Penn style parametric brancher: each level
+    /// spawns child branches with a configurable count, angle, length ratio,
+    /// taper and upward attraction. Foliage is generated as crossed leaf cards
+    /// clustered at branch tips, which keeps the triangle count game-friendly.
+    ///
+    /// Usage: add this component to a GameObject, pick a species or tune the
+    /// parameters, and call <see cref="Generate"/>. In the editor, use the
+    /// custom inspector to regenerate, randomize the seed, or bake a prefab.
+    /// </summary>
+    [RequireComponent(typeof(MeshFilter))]
+    [RequireComponent(typeof(MeshRenderer))]
+    [AddComponentMenu("Realistic Tree Generator/Tree Generator")]
+    public class TreeGenerator : MonoBehaviour
+    {
+        public TreeSpecies species = TreeSpecies.Oak;
+        public TreeParameters parameters = TreeParameters.ForSpecies(TreeSpecies.Oak, 12345);
+
+        [Tooltip("Optional custom bark material. A default colored material is created when empty.")]
+        public Material barkMaterial;
+        [Tooltip("Optional custom foliage material. A default colored material is created when empty.")]
+        public Material foliageMaterial;
+        [Tooltip("Generate the tree automatically when the scene starts.")]
+        public bool generateOnAwake = true;
+
+        private struct BranchSegment
+        {
+            public Vector3 start;
+            public Vector3 end;
+            public float radiusStart;
+            public float radiusEnd;
+            public int depth;
+        }
+
+        private readonly List<BranchSegment> _segments = new List<BranchSegment>();
+        private readonly List<Vector3> _foliagePoints = new List<Vector3>();
+        private System.Random _random;
+
+        private void Awake()
+        {
+            if (generateOnAwake)
+                Generate();
+        }
+
+        /// <summary>Applies a species preset, keeping the current seed.</summary>
+        public void ApplySpecies(TreeSpecies newSpecies)
+        {
+            species = newSpecies;
+            if (newSpecies != TreeSpecies.Custom)
+                parameters = TreeParameters.ForSpecies(newSpecies, parameters.seed);
+        }
+
+        /// <summary>Grows the tree and assigns the resulting mesh.</summary>
+        public void Generate()
+        {
+            _segments.Clear();
+            _foliagePoints.Clear();
+            _random = new System.Random(parameters.seed);
+
+            float trunkLength = parameters.height * 0.38f;
+            GrowBranch(Vector3.zero, Vector3.up, trunkLength, parameters.trunkRadius, 0);
+
+            Mesh mesh = BuildMesh();
+            mesh.name = $"Tree_{species}_{parameters.seed}";
+
+            GetComponent<MeshFilter>().sharedMesh = mesh;
+            GetComponent<MeshRenderer>().sharedMaterials = new[]
+            {
+                barkMaterial != null ? barkMaterial : CreateDefaultMaterial(parameters.barkColor, false),
+                foliageMaterial != null ? foliageMaterial : CreateDefaultMaterial(parameters.leafColor, true)
+            };
+        }
+
+        private void GrowBranch(Vector3 origin, Vector3 direction, float length, float radius, int depth)
+        {
+            int steps = Mathf.Max(1, parameters.segmentsPerBranch);
+            Vector3 position = origin;
+            Vector3 dir = direction.normalized;
+            float stepLength = length / steps;
+            float curve = depth == 0 ? parameters.trunkCurve : parameters.branchCurve;
+
+            for (int i = 0; i < steps; i++)
+            {
+                // Gentle organic bending plus upward/downward attraction.
+                Vector3 bend = RandomPerpendicular(dir) * curve * RandomRange(0f, 1f);
+                dir = (dir + bend + Vector3.up * parameters.attractionUp * 0.15f).normalized;
+
+                Vector3 next = position + dir * stepLength;
+                float t0 = (float)i / steps;
+                float t1 = (float)(i + 1) / steps;
+                _segments.Add(new BranchSegment
+                {
+                    start = position,
+                    end = next,
+                    radiusStart = Mathf.Lerp(radius, radius * parameters.branchRadiusRatio, t0),
+                    radiusEnd = Mathf.Lerp(radius, radius * parameters.branchRadiusRatio, t1),
+                    depth = depth
+                });
+                position = next;
+            }
+
+            bool isTip = depth >= parameters.levels;
+            if (isTip)
+            {
+                _foliagePoints.Add(position);
+                return;
+            }
+
+            // Foliage also clusters on outer branches, not only at the very tips.
+            if (depth >= parameters.levels - 1)
+                _foliagePoints.Add(position);
+
+            int children = parameters.branchesPerLevel;
+            // The trunk splits into main limbs; deeper levels keep the same count
+            // but get shorter and thinner through the ratios.
+            for (int c = 0; c < children; c++)
+            {
+                float angle = parameters.branchAngle + RandomRange(-parameters.angleVariation, parameters.angleVariation);
+                Vector3 axis = RandomPerpendicular(dir);
+                Vector3 childDir = Quaternion.AngleAxis(angle, axis) * dir;
+                // Spread children around the parent using the golden angle so
+                // branches do not line up in one plane.
+                childDir = Quaternion.AngleAxis(c * 137.5f + RandomRange(-20f, 20f), dir) * childDir;
+
+                float childLength = length * parameters.branchLengthRatio * RandomRange(0.85f, 1.1f);
+                float childRadius = radius * parameters.branchRadiusRatio;
+                if (childRadius < 0.012f || childLength < 0.08f)
+                {
+                    _foliagePoints.Add(position);
+                    continue;
+                }
+                GrowBranch(position, childDir, childLength, childRadius, depth + 1);
+            }
+        }
+
+        private Mesh BuildMesh()
+        {
+            var vertices = new List<Vector3>();
+            var normals = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var colors = new List<Color>();
+            var barkTriangles = new List<int>();
+            var foliageTriangles = new List<int>();
+
+            int radial = Mathf.Max(3, parameters.radialSegments);
+            foreach (BranchSegment segment in _segments)
+                AddBranchSegment(segment, radial, vertices, normals, uvs, colors, barkTriangles);
+
+            if (parameters.foliageDensity > 0f)
+            {
+                foreach (Vector3 point in _foliagePoints)
+                {
+                    if (_random.NextDouble() > parameters.foliageDensity)
+                        continue;
+                    AddLeafCluster(point, vertices, normals, uvs, colors, foliageTriangles);
+                }
+            }
+
+            var mesh = new Mesh
+            {
+                indexFormat = vertices.Count > 65000
+                    ? UnityEngine.Rendering.IndexFormat.UInt32
+                    : UnityEngine.Rendering.IndexFormat.UInt16
+            };
+            mesh.SetVertices(vertices);
+            mesh.SetNormals(normals);
+            mesh.SetUVs(0, uvs);
+            mesh.SetColors(colors);
+            mesh.subMeshCount = 2;
+            mesh.SetTriangles(barkTriangles, 0);
+            mesh.SetTriangles(foliageTriangles, 1);
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        private void AddBranchSegment(BranchSegment segment, int radial,
+            List<Vector3> vertices, List<Vector3> normals, List<Vector2> uvs,
+            List<Color> colors, List<int> triangles)
+        {
+            Vector3 axis = (segment.end - segment.start).normalized;
+            Vector3 tangent = RandomPerpendicular(axis);
+            Vector3 bitangent = Vector3.Cross(axis, tangent).normalized;
+            int baseIndex = vertices.Count;
+
+            for (int ring = 0; ring < 2; ring++)
+            {
+                Vector3 center = ring == 0 ? segment.start : segment.end;
+                float radius = ring == 0 ? segment.radiusStart : segment.radiusEnd;
+                for (int i = 0; i <= radial; i++)
+                {
+                    float angle = (float)i / radial * Mathf.PI * 2f;
+                    Vector3 normal = (tangent * Mathf.Cos(angle) + bitangent * Mathf.Sin(angle)).normalized;
+                    vertices.Add(center + normal * radius);
+                    normals.Add(normal);
+                    uvs.Add(new Vector2((float)i / radial, ring));
+                    colors.Add(Color.white);
+                }
+            }
+
+            int ringSize = radial + 1;
+            for (int i = 0; i < radial; i++)
+            {
+                int a = baseIndex + i;
+                int b = baseIndex + i + 1;
+                int c = baseIndex + ringSize + i;
+                int d = baseIndex + ringSize + i + 1;
+                triangles.Add(a); triangles.Add(c); triangles.Add(b);
+                triangles.Add(b); triangles.Add(c); triangles.Add(d);
+            }
+        }
+
+        private void AddLeafCluster(Vector3 center,
+            List<Vector3> vertices, List<Vector3> normals, List<Vector2> uvs,
+            List<Color> colors, List<int> triangles)
+        {
+            float size = parameters.leafSize * RandomRange(0.75f, 1.3f);
+            Color color = Color.Lerp(parameters.leafColor,
+                parameters.leafColor * RandomRange(0.7f, 1.35f),
+                parameters.leafColorVariation);
+            color.a = 1f;
+
+            // Two crossed quads read as a volume of leaves from most angles
+            // while costing only four triangles.
+            for (int quad = 0; quad < 2; quad++)
+            {
+                Quaternion rotation = Quaternion.Euler(
+                    RandomRange(-25f, 25f),
+                    quad * 90f + RandomRange(-30f, 30f),
+                    RandomRange(-25f, 25f));
+                Vector3 right = rotation * Vector3.right * size * 0.5f;
+                Vector3 up = rotation * Vector3.up * size * 0.5f;
+                Vector3 normal = rotation * Vector3.forward;
+                int baseIndex = vertices.Count;
+
+                vertices.Add(center - right - up);
+                vertices.Add(center + right - up);
+                vertices.Add(center + right + up);
+                vertices.Add(center - right + up);
+                for (int i = 0; i < 4; i++)
+                {
+                    normals.Add(normal);
+                    colors.Add(color);
+                }
+                uvs.Add(new Vector2(0f, 0f));
+                uvs.Add(new Vector2(1f, 0f));
+                uvs.Add(new Vector2(1f, 1f));
+                uvs.Add(new Vector2(0f, 1f));
+
+                triangles.Add(baseIndex); triangles.Add(baseIndex + 2); triangles.Add(baseIndex + 1);
+                triangles.Add(baseIndex); triangles.Add(baseIndex + 3); triangles.Add(baseIndex + 2);
+            }
+        }
+
+        private Material CreateDefaultMaterial(Color color, bool doubleSided)
+        {
+            Shader shader = Shader.Find("Universal Render Pipeline/Lit");
+            if (shader == null)
+                shader = Shader.Find("Standard");
+            var material = new Material(shader);
+            if (material.HasProperty("_BaseColor"))
+                material.SetColor("_BaseColor", color);
+            if (material.HasProperty("_Color"))
+                material.SetColor("_Color", color);
+            if (doubleSided && material.HasProperty("_Cull"))
+                material.SetFloat("_Cull", 0f); // Cull Off, so leaf cards show from both sides.
+            return material;
+        }
+
+        private Vector3 RandomPerpendicular(Vector3 direction)
+        {
+            Vector3 random = new Vector3(
+                RandomRange(-1f, 1f), RandomRange(-1f, 1f), RandomRange(-1f, 1f));
+            Vector3 perpendicular = Vector3.Cross(direction, random);
+            return perpendicular.sqrMagnitude < 0.001f
+                ? Vector3.Cross(direction, Vector3.right).normalized
+                : perpendicular.normalized;
+        }
+
+        private float RandomRange(float min, float max)
+        {
+            return min + (float)_random.NextDouble() * (max - min);
+        }
+    }
+}
