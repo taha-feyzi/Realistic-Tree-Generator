@@ -39,8 +39,14 @@ namespace RealisticTreeGenerator
             public int depth;
         }
 
+        // Safety cap: extreme inspector values (levels 7, 6 branches) would
+        // otherwise grow hundreds of thousands of branches and freeze Unity.
+        private const int MaxSegments = 24000;
+
         private readonly List<BranchSegment> _segments = new List<BranchSegment>();
         private readonly List<Vector3> _foliagePoints = new List<Vector3>();
+        private readonly List<Material> _generatedMaterials = new List<Material>();
+        private Mesh _generatedMesh;
         private System.Random _random;
 
         private void Awake()
@@ -70,16 +76,30 @@ namespace RealisticTreeGenerator
             Mesh mesh = BuildMesh();
             mesh.name = $"Tree_{species}_{parameters.seed}";
 
+            // Free the previous generated mesh/materials so repeated
+            // Regenerate clicks in the editor do not leak assets.
+            DestroyGenerated(_generatedMesh);
+            foreach (Material generated in _generatedMaterials)
+                DestroyGenerated(generated);
+            _generatedMaterials.Clear();
+            _generatedMesh = mesh;
+
             GetComponent<MeshFilter>().sharedMesh = mesh;
             GetComponent<MeshRenderer>().sharedMaterials = new[]
             {
-                barkMaterial != null ? barkMaterial : CreateDefaultMaterial(parameters.barkColor, false),
-                foliageMaterial != null ? foliageMaterial : CreateDefaultMaterial(parameters.leafColor, true)
+                barkMaterial != null ? barkMaterial : TrackGenerated(CreateDefaultMaterial(parameters.barkColor, false)),
+                foliageMaterial != null ? foliageMaterial : TrackGenerated(CreateDefaultMaterial(parameters.leafColor, true))
             };
         }
 
         private void GrowBranch(Vector3 origin, Vector3 direction, float length, float radius, int depth)
         {
+            if (_segments.Count >= MaxSegments)
+            {
+                _foliagePoints.Add(origin);
+                return;
+            }
+
             int steps = Mathf.Max(1, parameters.segmentsPerBranch);
             Vector3 position = origin;
             Vector3 dir = direction.normalized;
@@ -185,7 +205,11 @@ namespace RealisticTreeGenerator
             List<Color> colors, List<int> triangles)
         {
             Vector3 axis = (segment.end - segment.start).normalized;
-            Vector3 tangent = RandomPerpendicular(axis);
+            // Deterministic tangent (not random): consecutive segments share
+            // nearly the same axis, so their rings line up instead of twisting
+            // and pinching at every joint.
+            Vector3 reference = Mathf.Abs(axis.y) < 0.9f ? Vector3.up : Vector3.right;
+            Vector3 tangent = Vector3.Cross(axis, reference).normalized;
             Vector3 bitangent = Vector3.Cross(axis, tangent).normalized;
             int baseIndex = vertices.Count;
 
@@ -211,8 +235,10 @@ namespace RealisticTreeGenerator
                 int b = baseIndex + i + 1;
                 int c = baseIndex + ringSize + i;
                 int d = baseIndex + ringSize + i + 1;
-                triangles.Add(a); triangles.Add(c); triangles.Add(b);
-                triangles.Add(b); triangles.Add(c); triangles.Add(d);
+                // Winding must face outward: with bitangent = axis x tangent,
+                // (a, c, b) points inward and backface culling hides the bark.
+                triangles.Add(a); triangles.Add(b); triangles.Add(c);
+                triangles.Add(b); triangles.Add(d); triangles.Add(c);
             }
         }
 
@@ -271,6 +297,22 @@ namespace RealisticTreeGenerator
             if (doubleSided && material.HasProperty("_Cull"))
                 material.SetFloat("_Cull", 0f); // Cull Off, so leaf cards show from both sides.
             return material;
+        }
+
+        private Material TrackGenerated(Material material)
+        {
+            _generatedMaterials.Add(material);
+            return material;
+        }
+
+        private static void DestroyGenerated(Object generated)
+        {
+            if (generated == null)
+                return;
+            if (Application.isPlaying)
+                Destroy(generated);
+            else
+                DestroyImmediate(generated);
         }
 
         private Vector3 RandomPerpendicular(Vector3 direction)
