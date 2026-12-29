@@ -57,10 +57,24 @@ namespace RealisticTreeGenerator.Editor
             string meshPath = AssetDatabase.GenerateUniqueAssetPath($"{folder}/{baseName}_Mesh.asset");
             AssetDatabase.CreateAsset(Object.Instantiate(mesh), meshPath);
 
+            // Save copies of the materials as assets too: the generated
+            // default materials exist only in memory, so a prefab pointing
+            // at them would lose its materials (pink/missing) on reload.
+            Material[] sourceMaterials = generator.GetComponent<MeshRenderer>().sharedMaterials;
+            var bakedMaterials = new Material[sourceMaterials.Length];
+            for (int i = 0; i < sourceMaterials.Length; i++)
+            {
+                if (sourceMaterials[i] == null)
+                    continue;
+                string materialPath = AssetDatabase.GenerateUniqueAssetPath(
+                    $"{folder}/{baseName}_Material{i}.mat");
+                AssetDatabase.CreateAsset(Object.Instantiate(sourceMaterials[i]), materialPath);
+                bakedMaterials[i] = AssetDatabase.LoadAssetAtPath<Material>(materialPath);
+            }
+
             var baked = new GameObject(baseName);
             baked.AddComponent<MeshFilter>().sharedMesh = AssetDatabase.LoadAssetAtPath<Mesh>(meshPath);
-            baked.AddComponent<MeshRenderer>().sharedMaterials =
-                generator.GetComponent<MeshRenderer>().sharedMaterials;
+            baked.AddComponent<MeshRenderer>().sharedMaterials = bakedMaterials;
 
             // A simple trunk collider so characters and vehicles collide with the tree.
             var collider = baked.AddComponent<CapsuleCollider>();
