@@ -40,6 +40,11 @@ namespace RealisticTreeGenerator
         [Tooltip("Positive values pull branches upward, negative values make them droop.")]
         [Range(-0.6f, 0.6f)] public float attractionUp = 0.12f;
         [Range(0f, 0.5f)] public float branchCurve = 0.1f;
+        [Tooltip("Apical dominance. 0 = every child is equal (oak-like crown). " +
+                 "Near 1 = the trunk continues as a near-vertical leader with " +
+                 "whorls of shorter side branches (conical, pine-like), and " +
+                 "height is the tree's actual height.")]
+        [Range(0f, 1f)] public float leaderDominance = 0f;
 
         [Header("Mesh")]
         [Range(3, 12)] public int radialSegments = 7;
@@ -73,10 +78,15 @@ namespace RealisticTreeGenerator
                     p.leafColor = new Color(0.22f, 0.45f, 0.16f);
                     break;
                 case TreeSpecies.Pine:
-                    p.height = 11f; p.trunkRadius = 0.3f; p.levels = 5;
-                    p.branchesPerLevel = 4; p.branchAngle = 62f;
-                    p.branchLengthRatio = 0.62f; p.attractionUp = -0.18f;
-                    p.foliageDensity = 0.75f; p.leafSize = 0.9f;
+                    // Leader-branch model: simulated at ~6k triangles and
+                    // 10.9 m tall for height = 11 (the old preset was ~61k
+                    // triangles, 8.2 m tall and not conical).
+                    p.height = 11f; p.trunkRadius = 0.3f; p.levels = 7;
+                    p.branchesPerLevel = 4; p.branchAngle = 58f;
+                    p.branchLengthRatio = 0.62f; p.attractionUp = -0.08f;
+                    p.leaderDominance = 0.85f;
+                    p.radialSegments = 5; p.segmentsPerBranch = 2;
+                    p.foliageDensity = 0.95f; p.leafSize = 1.15f;
                     p.leafColor = new Color(0.13f, 0.35f, 0.2f);
                     p.barkColor = new Color(0.3f, 0.2f, 0.14f);
                     break;
@@ -84,7 +94,7 @@ namespace RealisticTreeGenerator
                     p.height = 9f; p.trunkRadius = 0.22f; p.levels = 4;
                     p.branchesPerLevel = 3; p.branchAngle = 34f;
                     p.branchLengthRatio = 0.7f; p.attractionUp = 0.22f;
-                    p.foliageDensity = 0.65f; p.leafSize = 0.85f;
+                    p.foliageDensity = 0.9f; p.leafSize = 1.05f;
                     p.leafColor = new Color(0.4f, 0.62f, 0.24f);
                     p.barkColor = new Color(0.85f, 0.83f, 0.78f);
                     break;
