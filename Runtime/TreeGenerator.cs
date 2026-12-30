@@ -71,7 +71,18 @@ namespace RealisticTreeGenerator
             _random = new System.Random(parameters.seed);
 
             float trunkLength = parameters.height * 0.38f;
-            GrowBranch(Vector3.zero, Vector3.up, trunkLength, parameters.trunkRadius, 0);
+            if (parameters.leaderDominance > 0f)
+            {
+                // A leader tree grows mostly upward, so scale the first
+                // segment by the leader chain's total length: height then
+                // means the tree's actual height, not a fraction of it.
+                float ratio = LeaderLengthRatio();
+                float chain = 0f;
+                for (int i = 0; i <= parameters.levels; i++)
+                    chain += Mathf.Pow(ratio, i);
+                trunkLength = parameters.height / chain;
+            }
+            GrowBranch(Vector3.zero, Vector3.up, trunkLength, parameters.trunkRadius, 0, true);
 
             Mesh mesh = BuildMesh();
             mesh.name = $"Tree_{species}_{parameters.seed}";
@@ -92,7 +103,7 @@ namespace RealisticTreeGenerator
             };
         }
 
-        private void GrowBranch(Vector3 origin, Vector3 direction, float length, float radius, int depth)
+        private void GrowBranch(Vector3 origin, Vector3 direction, float length, float radius, int depth, bool isLeader)
         {
             if (_segments.Count >= MaxSegments)
             {
@@ -105,12 +116,16 @@ namespace RealisticTreeGenerator
             Vector3 dir = direction.normalized;
             float stepLength = length / steps;
             float curve = depth == 0 ? parameters.trunkCurve : parameters.branchCurve;
+            bool leader = isLeader && parameters.leaderDominance > 0f;
+            if (leader)
+                curve *= 1f - parameters.leaderDominance * 0.7f; // leader stays straight
 
             for (int i = 0; i < steps; i++)
             {
                 // Gentle organic bending plus upward/downward attraction.
                 Vector3 bend = RandomPerpendicular(dir) * curve * RandomRange(0f, 1f);
-                dir = (dir + bend + Vector3.up * parameters.attractionUp * 0.15f).normalized;
+                float attraction = parameters.attractionUp * (leader ? 0.3f : 1f);
+                dir = (dir + bend + Vector3.up * attraction * 0.15f).normalized;
 
                 Vector3 next = position + dir * stepLength;
                 float t0 = (float)i / steps;
@@ -134,10 +149,22 @@ namespace RealisticTreeGenerator
             }
 
             // Foliage also clusters on outer branches, not only at the very tips.
-            if (depth >= parameters.levels - 1)
+            // Leader trees need it deeper in, or the whorls look bare.
+            int foliageDepth = parameters.levels - (parameters.leaderDominance > 0f ? 3 : 1);
+            if (depth >= foliageDepth)
                 _foliagePoints.Add(position);
 
-            int children = parameters.branchesPerLevel;
+            if (leader)
+            {
+                GrowLeaderWhorl(position, dir, length, radius, depth);
+                return;
+            }
+
+            // Side branches of a leader tree branch one less per level, so
+            // their subtrees stay small next to the leader.
+            int children = parameters.leaderDominance > 0f
+                ? Mathf.Max(1, parameters.branchesPerLevel - 1)
+                : parameters.branchesPerLevel;
             // The trunk splits into main limbs; deeper levels keep the same count
             // but get shorter and thinner through the ratios.
             for (int c = 0; c < children; c++)
@@ -156,7 +183,46 @@ namespace RealisticTreeGenerator
                     _foliagePoints.Add(position);
                     continue;
                 }
-                GrowBranch(position, childDir, childLength, childRadius, depth + 1);
+                GrowBranch(position, childDir, childLength, childRadius, depth + 1, false);
+            }
+        }
+
+        private float LeaderLengthRatio()
+        {
+            return Mathf.Lerp(parameters.branchLengthRatio, 0.82f, parameters.leaderDominance);
+        }
+
+        /// <summary>
+        /// One node of a leader tree: the trunk continues near-vertically as
+        /// the leader, and a whorl of side branches leaves at the full branch
+        /// angle. Side branches start four levels deeper, so each whorl is a
+        /// small subtree and lower whorls (grown from longer leader segments)
+        /// end up longest — that taper is what makes the crown conical.
+        /// </summary>
+        private void GrowLeaderWhorl(Vector3 position, Vector3 dir, float length, float radius, int depth)
+        {
+            float dominance = parameters.leaderDominance;
+
+            float leaderAngle = parameters.branchAngle * (1f - dominance) + RandomRange(-3f, 3f);
+            Vector3 leaderDir = Quaternion.AngleAxis(leaderAngle, RandomPerpendicular(dir)) * dir;
+            float leaderLength = length * LeaderLengthRatio() * RandomRange(0.92f, 1.05f);
+            float leaderRadius = radius * Mathf.Lerp(parameters.branchRadiusRatio, 0.8f, dominance);
+            GrowBranch(position, leaderDir, leaderLength, leaderRadius, depth + 1, true);
+
+            for (int c = 0; c < parameters.branchesPerLevel; c++)
+            {
+                float angle = parameters.branchAngle + RandomRange(-parameters.angleVariation, parameters.angleVariation);
+                Vector3 childDir = Quaternion.AngleAxis(angle, RandomPerpendicular(dir)) * dir;
+                childDir = Quaternion.AngleAxis(c * 137.5f + RandomRange(-20f, 20f), dir) * childDir;
+
+                float childLength = length * parameters.branchLengthRatio * RandomRange(0.85f, 1.1f);
+                float childRadius = radius * parameters.branchRadiusRatio * 0.8f;
+                if (childRadius < 0.012f || childLength < 0.08f)
+                {
+                    _foliagePoints.Add(position);
+                    continue;
+                }
+                GrowBranch(position, childDir, childLength, childRadius, depth + 4, false);
             }
         }
 
