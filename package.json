@@ -1,8 +1,8 @@
 {
   "name": "com.tahafeyzi.realistic-tree-generator",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "displayName": "Realistic Tree Generator",
-  "description": "Procedurally generate realistic 3D trees in Unity: species presets, foliage, LODs, wind and bake-to-prefab.",
+  "description": "Procedurally generate realistic 3D trees in Unity: species presets (oak, pine, birch, dead tree), deterministic seeds, foliage leaf cards and bake-to-prefab. Early access — testers welcome.",
   "unity": "2022.3",
   "author": {
     "name": "Taha Feyzi",
@@ -14,6 +14,6 @@
     "tree",
     "foliage",
     "vegetation",
-    "l-system"
+    "upm"
   ]
 }

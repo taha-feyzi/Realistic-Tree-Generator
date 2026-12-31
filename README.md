@@ -4,6 +4,14 @@ Grow realistic trees procedurally inside Unity — pick a species, set a seed, t
 
 <!-- TODO before launch: add a GIF/screenshot of the four species side by side here. -->
 
+> **🧪 Early access — testers wanted.** This is a young package (v0.2.0) and
+> feedback from real projects is exactly what it needs next. Install it via
+> the git URL below, run **GameObject > Realistic Tree Generator > Create
+> Species Demo Row**, and open an issue with a screenshot plus the triangle
+> counts from your Console. Bug reports, species requests and "it worked on
+> Unity X" reports are all equally welcome.
+
+
 ## Species presets
 
 | Species | Triangles (seed 12345) |
