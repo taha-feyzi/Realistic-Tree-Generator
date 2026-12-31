@@ -2,7 +2,9 @@
 
 Grow realistic trees procedurally inside Unity — pick a species, set a seed, tune a few sliders, and bake a reusable prefab. No external tools, no modeling, no import/export round-trips.
 
-<!-- TODO before launch: add a GIF/screenshot of the four species side by side here. -->
+![Oak, pine, birch and dead tree generated at seed 12345](docs/hero-species.png)
+
+*Rendered offline from the generator's actual mesh output — in-Unity screenshots from testers very welcome.*
 
 > **🧪 Early access — testers wanted.** This is a young package (v0.2.0) and
 > feedback from real projects is exactly what it needs next. Install it via
