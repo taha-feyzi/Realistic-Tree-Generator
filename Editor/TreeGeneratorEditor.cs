@@ -70,6 +70,20 @@ namespace RealisticTreeGenerator.Editor
                     $"{folder}/{baseName}_Material{i}.mat");
                 AssetDatabase.CreateAsset(Object.Instantiate(sourceMaterials[i]), materialPath);
                 bakedMaterials[i] = AssetDatabase.LoadAssetAtPath<Material>(materialPath);
+
+                // The default foliage material's leaf-cluster texture is
+                // generated in memory too; save a copy as an asset or the
+                // baked material would lose its leaves on reload.
+                Texture texture = bakedMaterials[i].mainTexture;
+                if (texture != null && !AssetDatabase.Contains(texture))
+                {
+                    string texturePath = AssetDatabase.GenerateUniqueAssetPath(
+                        $"{folder}/{baseName}_LeafTexture.asset");
+                    AssetDatabase.CreateAsset(Object.Instantiate(texture), texturePath);
+                    bakedMaterials[i].mainTexture =
+                        AssetDatabase.LoadAssetAtPath<Texture2D>(texturePath);
+                    EditorUtility.SetDirty(bakedMaterials[i]);
+                }
             }
 
             var baked = new GameObject(baseName);

@@ -25,7 +25,7 @@ namespace RealisticTreeGenerator
 
         [Tooltip("Optional custom bark material. A default colored material is created when empty.")]
         public Material barkMaterial;
-        [Tooltip("Optional custom foliage material. A default colored material is created when empty.")]
+        [Tooltip("Optional custom foliage material. When empty, a default material with a procedurally generated leaf-cluster texture (alpha-clipped leaf shapes, tinted by the leaf color) is created.")]
         public Material foliageMaterial;
         [Tooltip("Generate the tree automatically when the scene starts.")]
         public bool generateOnAwake = true;
@@ -46,6 +46,7 @@ namespace RealisticTreeGenerator
         private readonly List<BranchSegment> _segments = new List<BranchSegment>();
         private readonly List<Vector3> _foliagePoints = new List<Vector3>();
         private readonly List<Material> _generatedMaterials = new List<Material>();
+        private readonly List<Texture2D> _generatedTextures = new List<Texture2D>();
         private Mesh _generatedMesh;
         private System.Random _random;
 
@@ -93,6 +94,9 @@ namespace RealisticTreeGenerator
             foreach (Material generated in _generatedMaterials)
                 DestroyGenerated(generated);
             _generatedMaterials.Clear();
+            foreach (Texture2D generated in _generatedTextures)
+                DestroyGenerated(generated);
+            _generatedTextures.Clear();
             _generatedMesh = mesh;
 
             GetComponent<MeshFilter>().sharedMesh = mesh;
@@ -350,19 +354,198 @@ namespace RealisticTreeGenerator
             }
         }
 
-        private Material CreateDefaultMaterial(Color color, bool doubleSided)
+        private Material CreateDefaultMaterial(Color color, bool isFoliage)
         {
             Shader shader = Shader.Find("Universal Render Pipeline/Lit");
             if (shader == null)
                 shader = Shader.Find("Standard");
             var material = new Material(shader);
+
+            if (isFoliage)
+            {
+                // Leaf cards get a procedurally drawn leaf-cluster texture
+                // with alpha-clipped leaf shapes, so the cards read as actual
+                // leaves instead of green squares. Leader trees (pine) get
+                // the needle variant. The texture is mostly luminance, so
+                // the leaf color tints it; brighten the tint a little to
+                // compensate for the texture's average shade below 1.
+                Texture2D leafTexture = CreateLeafClusterTexture(parameters.leaderDominance > 0.5f);
+                _generatedTextures.Add(leafTexture);
+                if (material.HasProperty("_BaseMap"))
+                    material.SetTexture("_BaseMap", leafTexture);
+                if (material.HasProperty("_MainTex"))
+                    material.SetTexture("_MainTex", leafTexture);
+                color = new Color(
+                    Mathf.Min(1f, color.r * 1.15f),
+                    Mathf.Min(1f, color.g * 1.15f),
+                    Mathf.Min(1f, color.b * 1.15f),
+                    color.a);
+
+                // Alpha clipping (cutout) on both URP Lit and Standard.
+                if (material.HasProperty("_AlphaClip"))
+                    material.SetFloat("_AlphaClip", 1f);
+                if (material.HasProperty("_Surface"))
+                    material.SetFloat("_Surface", 0f); // Opaque surface type.
+                if (material.HasProperty("_Mode"))
+                    material.SetFloat("_Mode", 1f); // Standard: Cutout.
+                if (material.HasProperty("_Cutoff"))
+                    material.SetFloat("_Cutoff", 0.5f);
+                material.EnableKeyword("_ALPHATEST_ON");
+                material.renderQueue = 2450; // AlphaTest queue.
+            }
+
             if (material.HasProperty("_BaseColor"))
                 material.SetColor("_BaseColor", color);
             if (material.HasProperty("_Color"))
                 material.SetColor("_Color", color);
-            if (doubleSided && material.HasProperty("_Cull"))
+            if (isFoliage && material.HasProperty("_Cull"))
                 material.SetFloat("_Cull", 0f); // Cull Off, so leaf cards show from both sides.
             return material;
+        }
+
+        // Pixel data for the two leaf-cluster variants, drawn once and
+        // cached; each generated material still gets its own Texture2D
+        // instance so it can be destroyed (or baked) with that material.
+        private static Color[] _broadleafPixels;
+        private static Color[] _needlePixels;
+        private const int LeafTextureSize = 256;
+
+        private struct LeafShape
+        {
+            public float centerX, centerY, length, width, angle, shade;
+            public float hueR, hueG, hueB;
+        }
+
+        /// <summary>
+        /// Draws a cluster of individual leaf shapes (pointed ellipses with
+        /// a darker midrib, base-to-tip shading and per-leaf tint variation)
+        /// into a texture with transparent gaps, ez-tree style. Leaves are
+        /// biased toward the card center so the card's square silhouette
+        /// disappears under alpha clipping. No binary asset needed.
+        /// </summary>
+        private static Texture2D CreateLeafClusterTexture(bool needle)
+        {
+            Color[] pixels = needle ? _needlePixels : _broadleafPixels;
+            if (pixels == null)
+            {
+                pixels = DrawLeafClusterPixels(needle);
+                if (needle)
+                    _needlePixels = pixels;
+                else
+                    _broadleafPixels = pixels;
+            }
+
+            var texture = new Texture2D(LeafTextureSize, LeafTextureSize, TextureFormat.RGBA32, true)
+            {
+                name = needle ? "NeedleCluster (generated)" : "LeafCluster (generated)",
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear,
+                anisoLevel = 4
+            };
+            texture.SetPixels(pixels);
+            texture.Apply(true, false);
+            return texture;
+        }
+
+        private static Color[] DrawLeafClusterPixels(bool needle)
+        {
+            int size = LeafTextureSize;
+            var pixels = new Color[size * size];
+            // Transparent, but with a leaf-like RGB so mip blending at the
+            // alpha-clipped edges does not darken toward black.
+            var background = new Color(0.62f, 0.72f, 0.5f, 0f);
+            for (int i = 0; i < pixels.Length; i++)
+                pixels[i] = background;
+
+            // Fixed seed: the cluster looks the same for every tree, only
+            // the tint changes with the species/parameters.
+            var random = new System.Random(12345);
+            int leafCount = needle ? 380 : 240;
+            var leaves = new List<LeafShape>(leafCount);
+            for (int i = 0; i < leafCount; i++)
+            {
+                float length = needle
+                    ? Range(random, 42f, 84f)
+                    : Range(random, 30f, 62f);
+                leaves.Add(new LeafShape
+                {
+                    // Triangular distribution: dense center, sparse edges.
+                    centerX = size * 0.5f + ((float)random.NextDouble() + (float)random.NextDouble() - 1f) * 0.37f * size,
+                    centerY = size * 0.5f + ((float)random.NextDouble() + (float)random.NextDouble() - 1f) * 0.37f * size,
+                    length = length,
+                    width = length * (needle ? Range(random, 0.10f, 0.17f) : Range(random, 0.34f, 0.46f)),
+                    angle = Range(random, 0f, Mathf.PI * 2f),
+                    shade = Range(random, 0.55f, 1f),
+                    hueR = Range(random, 0.72f, 0.95f),
+                    hueG = 1f,
+                    hueB = Range(random, 0.5f, 0.78f)
+                });
+            }
+            // Dark leaves first, bright ones on top: cheap depth.
+            leaves.Sort((a, b) => a.shade.CompareTo(b.shade));
+            foreach (LeafShape leaf in leaves)
+                DrawLeaf(pixels, size, leaf);
+            return pixels;
+        }
+
+        private static void DrawLeaf(Color[] pixels, int size, LeafShape leaf)
+        {
+            float cos = Mathf.Cos(leaf.angle);
+            float sin = Mathf.Sin(leaf.angle);
+            float radius = leaf.length * 0.62f;
+            int xMin = Mathf.Max(0, Mathf.FloorToInt(leaf.centerX - radius));
+            int xMax = Mathf.Min(size - 1, Mathf.CeilToInt(leaf.centerX + radius));
+            int yMin = Mathf.Max(0, Mathf.FloorToInt(leaf.centerY - radius));
+            int yMax = Mathf.Min(size - 1, Mathf.CeilToInt(leaf.centerY + radius));
+
+            for (int y = yMin; y <= yMax; y++)
+            {
+                for (int x = xMin; x <= xMax; x++)
+                {
+                    float dx = x - leaf.centerX;
+                    float dy = y - leaf.centerY;
+                    float u = dx * cos + dy * sin;   // along the leaf
+                    float v = -dx * sin + dy * cos;  // across the leaf
+                    float t = u / leaf.length + 0.5f; // 0 at base, 1 at tip
+                    if (t < 0f || t > 1f)
+                        continue;
+                    // Pointed-ellipse width profile: narrow base and tip.
+                    float halfWidth = 0.5f * leaf.width *
+                        Mathf.Pow(Mathf.Sin(Mathf.PI * Mathf.Pow(t, 0.8f)), 0.75f);
+                    if (halfWidth < 0.4f)
+                        continue;
+                    float across = Mathf.Abs(v);
+                    if (across > halfWidth + 1f)
+                        continue;
+                    float alpha = Mathf.Clamp01((halfWidth - across) / 1.6f + 0.5f);
+
+                    float luminance = leaf.shade * (0.72f + 0.38f * t) *
+                        (1f - 0.18f * (across / halfWidth));
+                    if (across < 0.9f)
+                        luminance *= 0.82f; // midrib
+                    var leafColor = new Color(
+                        Mathf.Min(1f, luminance * leaf.hueR),
+                        Mathf.Min(1f, luminance * leaf.hueG),
+                        Mathf.Min(1f, luminance * leaf.hueB),
+                        alpha);
+
+                    int index = y * size + x;
+                    Color existing = pixels[index];
+                    float outAlpha = alpha + existing.a * (1f - alpha);
+                    if (outAlpha <= 0f)
+                        continue;
+                    pixels[index] = new Color(
+                        (leafColor.r * alpha + existing.r * existing.a * (1f - alpha)) / outAlpha,
+                        (leafColor.g * alpha + existing.g * existing.a * (1f - alpha)) / outAlpha,
+                        (leafColor.b * alpha + existing.b * existing.a * (1f - alpha)) / outAlpha,
+                        outAlpha);
+                }
+            }
+        }
+
+        private static float Range(System.Random random, float min, float max)
+        {
+            return min + (float)random.NextDouble() * (max - min);
         }
 
         private Material TrackGenerated(Material material)
@@ -397,3 +580,4 @@ namespace RealisticTreeGenerator
         }
     }
 }
+

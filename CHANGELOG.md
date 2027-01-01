@@ -1,5 +1,22 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- Leaf-shaped foliage: the default foliage material now uses a
+  procedurally generated leaf-cluster texture (individual alpha-clipped
+  leaf shapes with midribs and per-leaf shading, drawn in code — no binary
+  asset), tinted by the leaf color. Leader trees such as pine get a needle
+  variant. Leaf cards no longer read as plain green squares. A custom
+  foliage material, if assigned, is used untouched.
+
+### Fixed
+- Missing `.meta` files for README, LICENSE, package.json, CHANGELOG and
+  the docs folder, which made Unity log "has no meta file, but it's in an
+  immutable folder" errors on install.
+- Bake Prefab now also saves the generated leaf texture as an asset, so
+  baked prefabs keep their leaves after reloading the project.
+
 ## [0.2.0] - 2026-12-31
 
 Early-access release — looking for testers and feedback.
