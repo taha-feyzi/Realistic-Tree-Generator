@@ -11,6 +11,12 @@
   foliage material, if assigned, is used untouched.
 
 ### Fixed
+- Shiny, pale foliage: the default bark and foliage materials are now
+  fully matte (smoothness/glossiness 0, metallic 0, specular highlights
+  and environment reflections off). URP Lit's default smoothness made
+  leaves look grey-blue and glossy where the light hit them. The leaf
+  texture is also brighter and more saturated green, so foliage reads
+  clearly green (birch lighter, pine darker) instead of washed out.
 - Missing `.meta` files for README, LICENSE, package.json, CHANGELOG and
   the docs folder, which made Unity log "has no meta file, but it's in an
   immutable folder" errors on install.

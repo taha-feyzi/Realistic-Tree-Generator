@@ -376,9 +376,9 @@ namespace RealisticTreeGenerator
                 if (material.HasProperty("_MainTex"))
                     material.SetTexture("_MainTex", leafTexture);
                 color = new Color(
-                    Mathf.Min(1f, color.r * 1.15f),
-                    Mathf.Min(1f, color.g * 1.15f),
-                    Mathf.Min(1f, color.b * 1.15f),
+                    Mathf.Min(1f, color.r * 1.3f),
+                    Mathf.Min(1f, color.g * 1.3f),
+                    Mathf.Min(1f, color.b * 1.3f),
                     color.a);
 
                 // Alpha clipping (cutout) on both URP Lit and Standard.
@@ -400,6 +400,26 @@ namespace RealisticTreeGenerator
                 material.SetColor("_Color", color);
             if (isFoliage && material.HasProperty("_Cull"))
                 material.SetFloat("_Cull", 0f); // Cull Off, so leaf cards show from both sides.
+
+            // Bark and leaves are matte. URP Lit defaults to smoothness 0.5
+            // with specular highlights and environment reflections, which
+            // made the foliage look pale grey-blue and glossy where the
+            // light hit it (sky specular washing out the green). Turn all
+            // of that off on both default materials.
+            if (material.HasProperty("_Smoothness"))
+                material.SetFloat("_Smoothness", 0f); // URP Lit.
+            if (material.HasProperty("_Glossiness"))
+                material.SetFloat("_Glossiness", 0f); // Standard.
+            if (material.HasProperty("_GlossMapScale"))
+                material.SetFloat("_GlossMapScale", 0f);
+            if (material.HasProperty("_Metallic"))
+                material.SetFloat("_Metallic", 0f);
+            if (material.HasProperty("_SpecularHighlights"))
+                material.SetFloat("_SpecularHighlights", 0f);
+            if (material.HasProperty("_EnvironmentReflections"))
+                material.SetFloat("_EnvironmentReflections", 0f);
+            material.EnableKeyword("_SPECULARHIGHLIGHTS_OFF");
+            material.EnableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
             return material;
         }
 
@@ -453,7 +473,7 @@ namespace RealisticTreeGenerator
             var pixels = new Color[size * size];
             // Transparent, but with a leaf-like RGB so mip blending at the
             // alpha-clipped edges does not darken toward black.
-            var background = new Color(0.62f, 0.72f, 0.5f, 0f);
+            var background = new Color(0.45f, 0.75f, 0.32f, 0f);
             for (int i = 0; i < pixels.Length; i++)
                 pixels[i] = background;
 
@@ -475,10 +495,10 @@ namespace RealisticTreeGenerator
                     length = length,
                     width = length * (needle ? Range(random, 0.10f, 0.17f) : Range(random, 0.34f, 0.46f)),
                     angle = Range(random, 0f, Mathf.PI * 2f),
-                    shade = Range(random, 0.55f, 1f),
-                    hueR = Range(random, 0.72f, 0.95f),
+                    shade = Range(random, 0.7f, 1.1f),
+                    hueR = Range(random, 0.5f, 0.78f),
                     hueG = 1f,
-                    hueB = Range(random, 0.5f, 0.78f)
+                    hueB = Range(random, 0.32f, 0.55f)
                 });
             }
             // Dark leaves first, bright ones on top: cheap depth.
