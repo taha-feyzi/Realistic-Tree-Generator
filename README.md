@@ -4,7 +4,7 @@ Grow realistic trees procedurally inside Unity — pick a species, set a seed, t
 
 ![Oak, pine, birch and dead tree generated at seed 12345](docs/hero-species.png)
 
-*Rendered offline from the generator's actual mesh output — in-Unity screenshots from testers very welcome.*
+*The four species in Unity 6.3, seed 12345 — leaf-shaped foliage, matte materials. Screenshots from your projects very welcome.*
 
 > **🧪 Early access — testers wanted.** This is a young package (v0.2.0) and
 > feedback from real projects is exactly what it needs next. Install it below,
@@ -80,3 +80,4 @@ MIT. Built by [Taha Feyzi](https://github.com/taha-feyzi).
 ---
 
 Research background: [docs/research-article.md](docs/research-article.md)
+*The four species in Unity 6.3, seed 12345 — leaf-shaped foliage, matte materials. 
