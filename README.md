@@ -7,12 +7,11 @@ Grow realistic trees procedurally inside Unity — pick a species, set a seed, t
 *Rendered offline from the generator's actual mesh output — in-Unity screenshots from testers very welcome.*
 
 > **🧪 Early access — testers wanted.** This is a young package (v0.2.0) and
-> feedback from real projects is exactly what it needs next. Install it via
-> the git URL below, run **GameObject > Realistic Tree Generator > Create
-> Species Demo Row**, and open an issue with a screenshot plus the triangle
-> counts from your Console. Bug reports, species requests and "it worked on
-> Unity X" reports are all equally welcome.
-
+> feedback from real projects is exactly what it needs next. Install it below,
+> run **GameObject > Realistic Tree Generator > Create Species Demo Row**, and
+> open an issue with a screenshot plus the triangle counts from your Console.
+> Bug reports, species requests and "it worked on Unity X" reports are all
+> equally welcome.
 
 ## Species presets
 
@@ -27,6 +26,18 @@ Counts measured by running the generator headlessly; your seed and parameters wi
 
 ## Install
 
+Requires Unity 2022.3 or newer.
+
+**Via OpenUPM** (recommended — you get updates in Package Manager):
+
+```
+openupm add com.tahafeyzi.realistic-tree-generator
+```
+
+Or add the OpenUPM registry manually: **Edit > Project Settings > Package Manager**, add registry `https://package.openupm.com` with scope `com.tahafeyzi`, then install **Realistic Tree Generator** from **Window > Package Manager > My Registries**.
+
+**Via git URL:**
+
 1. In Unity, open **Window > Package Manager**.
 2. Click **+** and choose **Add package from git URL**.
 3. Paste:
@@ -34,8 +45,6 @@ Counts measured by running the generator headlessly; your seed and parameters wi
 ```
 https://github.com/taha-feyzi/Realistic-Tree-Generator.git
 ```
-
-Requires Unity 2022.3 or newer.
 
 ## Quick start
 
